@@ -1,6 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'export',
   images: {
     unoptimized: true,
   },
@@ -8,7 +7,6 @@ const nextConfig = {
     config.resolve.alias.canvas = false;
     config.resolve.alias.encoding = false;
 
-    // Ensure pdfjs-dist is not externalized and chunks properly
     config.resolve.fallback = {
       ...config.resolve.fallback,
       fs: false,
