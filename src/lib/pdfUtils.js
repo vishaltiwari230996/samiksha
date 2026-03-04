@@ -133,3 +133,75 @@ export async function generateAllThumbnails(pdf) {
 
     return thumbnails;
 }
+
+/**
+ * Extract embedded text from a PDF page using PDF.js getTextContent().
+ * This is lossless for digitally-created PDFs (not scanned images).
+ * @param {PDFDocumentProxy} pdf
+ * @param {number} pageNumber - 1-indexed page number
+ * @returns {Promise<string>} - Extracted text from the page
+ */
+export async function extractPageText(pdf, pageNumber) {
+    const page = await pdf.getPage(pageNumber);
+    const textContent = await page.getTextContent();
+
+    if (!textContent || !textContent.items || textContent.items.length === 0) {
+        return '';
+    }
+
+    // Group text items by their Y position to reconstruct lines
+    const lines = [];
+    let currentLine = [];
+    let lastY = null;
+
+    for (const item of textContent.items) {
+        if (!item.str && item.str !== '') continue;
+
+        const y = Math.round(item.transform[5]); // Y position
+
+        if (lastY !== null && Math.abs(y - lastY) > 3) {
+            // New line detected
+            if (currentLine.length > 0) {
+                lines.push(currentLine.map(i => i.str).join(''));
+            }
+            currentLine = [];
+        }
+
+        currentLine.push(item);
+        lastY = y;
+    }
+
+    // Push last line
+    if (currentLine.length > 0) {
+        lines.push(currentLine.map(i => i.str).join(''));
+    }
+
+    return lines.join('\n');
+}
+
+/**
+ * Extract embedded text from all selected pages of a PDF.
+ * Returns per-page text array. Pages with no embedded text return empty strings.
+ * @param {PDFDocumentProxy} pdf
+ * @param {number[]} pageNumbers - Array of 1-indexed page numbers
+ * @returns {Promise<string[]>} - Array of extracted text per page
+ */
+export async function extractAllPagesText(pdf, pageNumbers) {
+    const texts = [];
+    for (const pageNum of pageNumbers) {
+        const text = await extractPageText(pdf, pageNum);
+        texts.push(text);
+    }
+    return texts;
+}
+
+/**
+ * Determine if a page has enough embedded text to skip OCR.
+ * A threshold of 50 chars indicates the page likely has real text content.
+ * @param {string} pageText - Text extracted via getTextContent
+ * @returns {boolean}
+ */
+export function pageHasEmbeddedText(pageText) {
+    const cleaned = (pageText || '').replace(/\s+/g, '').trim();
+    return cleaned.length >= 50;
+}
