@@ -2,8 +2,8 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import { extractTextFromImage, analyzeStructure, tagQuestions, validateQuestion, generateSummary, VISION_MODELS } from '@/lib/openrouter';
-import { loadPdf, renderPageToBase64, generateAllThumbnails, extractPageText, pageHasEmbeddedText } from '@/lib/pdfUtils';
+import { extractTextFromImage, refineMathExpressions, analyzeStructure, tagQuestions, validateQuestion, generateSummary, VISION_MODELS } from '@/lib/openrouter';
+import { loadPdf, renderPageToBase64, generateAllThumbnails, extractPageText, pageHasEmbeddedText, pageHasMathContent } from '@/lib/pdfUtils';
 import { processImageFile, isPdf, isSupportedImage, fileToBase64 } from '@/lib/imageUtils';
 import { DEFAULT_MASTER_PROMPT } from '@/lib/masterPrompt';
 import {
@@ -188,14 +188,35 @@ export default function HomePage() {
                     const nativeText = await extractPageText(pdfDoc, pageNum);
                     
                     if (pageHasEmbeddedText(nativeText)) {
-                        // Native text is good enough — use it directly (no OCR needed)
-                        texts.push(nativeText);
+                        // Native text has content — check if it has math that needs enhancement
+                        if (pageHasMathContent(nativeText)) {
+                            // Math detected in native text — render at high res and do OCR for better math extraction
+                            setCurrentPage(`Page ${pageNum} of ${selectedPages[selectedPages.length - 1]} — math-aware OCR (high-res)...`);
+                            const { base64 } = await renderPageToBase64(pdfDoc, pageNum, 3.0);
+                            const ocrText = await extractTextFromImage(apiKey, selectedModel, base64);
+                            
+                            // Run math refinement pass
+                            setCurrentPage(`Page ${pageNum} of ${selectedPages[selectedPages.length - 1]} — refining math expressions...`);
+                            const refinedText = await refineMathExpressions(apiKey, selectedModel, base64, ocrText);
+                            texts.push(refinedText);
+                        } else {
+                            // No math content — native text is good enough
+                            texts.push(nativeText);
+                        }
                     } else {
-                        // Scanned/image page — fall back to Vision OCR
+                        // Scanned/image page — fall back to Vision OCR at higher resolution
                         setCurrentPage(`Page ${pageNum} of ${selectedPages[selectedPages.length - 1]} — OCR (scanned page)...`);
-                        const { base64 } = await renderPageToBase64(pdfDoc, pageNum, 2.0);
-                        const text = await extractTextFromImage(apiKey, selectedModel, base64);
-                        texts.push(text);
+                        const { base64 } = await renderPageToBase64(pdfDoc, pageNum, 3.0);
+                        const ocrText = await extractTextFromImage(apiKey, selectedModel, base64);
+                        
+                        // Check if the OCR'd text contains math — if so, refine
+                        if (pageHasMathContent(ocrText)) {
+                            setCurrentPage(`Page ${pageNum} of ${selectedPages[selectedPages.length - 1]} — refining math expressions...`);
+                            const refinedText = await refineMathExpressions(apiKey, selectedModel, base64, ocrText);
+                            texts.push(refinedText);
+                        } else {
+                            texts.push(ocrText);
+                        }
                     }
                 }
             } else {
@@ -203,8 +224,16 @@ export default function HomePage() {
                     if (isSupportedImage(file)) {
                         setCurrentPage(file.name);
                         const base64 = await processImageFile(file);
-                        const text = await extractTextFromImage(apiKey, selectedModel, base64);
-                        texts.push(text);
+                        const ocrText = await extractTextFromImage(apiKey, selectedModel, base64);
+                        
+                        // Check if OCR text has math — if so, refine
+                        if (pageHasMathContent(ocrText)) {
+                            setCurrentPage(`${file.name} — refining math expressions...`);
+                            const refinedText = await refineMathExpressions(apiKey, selectedModel, base64, ocrText);
+                            texts.push(refinedText);
+                        } else {
+                            texts.push(ocrText);
+                        }
                     }
                 }
             }

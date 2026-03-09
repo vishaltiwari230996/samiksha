@@ -304,14 +304,14 @@ function ValidationCard({ index, validation, expanded, onToggle }) {
                         <div className="mt-1.5 p-2 rounded-md bg-red-100 dark:bg-red-900/40 text-[11px]">
                             <span className="font-semibold text-red-700 dark:text-red-300">Answer Mismatch: </span>
                             <span style={{ color: 'var(--text-secondary)' }}>
-                                Given: <strong>{val.givenAnswer || '?'}</strong> → Correct: <strong>{val.verifiedAnswer || '?'}</strong>
+                                Book says: <strong>({val.givenAnswer || '?'})</strong> — Should be: <strong>({val.verifiedAnswer || '?'})</strong>
                             </span>
                         </div>
                     )}
-                    {val.answerMatch === true && (
+                    {val.answerMatch === true && val.givenAnswer && (
                         <div className="mt-1.5 p-2 rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-[11px]">
-                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">Answer Verified: </span>
-                            <span style={{ color: 'var(--text-secondary)' }}>{val.verifiedAnswer || val.givenAnswer || 'Correct'}</span>
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">✔ Answer Correct: </span>
+                            <span style={{ color: 'var(--text-secondary)' }}>({val.givenAnswer}) verified</span>
                         </div>
                     )}
 
@@ -320,8 +320,8 @@ function ValidationCard({ index, validation, expanded, onToggle }) {
                         <div className="space-y-1 mt-1">
                             {val.issues.map((issue, ii) => (
                                 <div key={ii} className="flex items-start gap-1.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                                    <span className={`mt-0.5 text-[9px] font-bold px-1 rounded ${issue.severity === 'critical' ? 'bg-red-200 text-red-800 dark:bg-red-800 dark:text-red-100' : 'bg-amber-200 text-amber-800 dark:bg-amber-800 dark:text-amber-100'}`}>
-                                        {issue.severity === 'critical' ? 'CRIT' : 'MIN'}
+                                    <span className={`mt-0.5 text-[9px] font-bold px-1 rounded ${issue.severity === 'error' ? 'bg-red-200 text-red-800 dark:bg-red-800 dark:text-red-100' : issue.severity === 'warning' ? 'bg-amber-200 text-amber-800 dark:bg-amber-800 dark:text-amber-100' : 'bg-blue-200 text-blue-800 dark:bg-blue-800 dark:text-blue-100'}`}>
+                                        {issue.severity === 'error' ? 'ERR' : issue.severity === 'warning' ? 'WARN' : 'INFO'}
                                     </span>
                                     <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{issue.category}:</span>
                                     <span className="flex-1">{issue.description}</span>

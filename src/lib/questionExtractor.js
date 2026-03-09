@@ -142,6 +142,18 @@ Using the structure analysis above as a guide:
 - Extract ALL options exactly as written
 - Identify the topic/concept EACH question tests (be specific: "Newton's Laws" not just "Physics")
 
+## MATHEMATICAL EXPRESSIONS — CRITICAL
+- ALL mathematical expressions in questionText, options, and solution fields MUST use LaTeX notation
+- Inline math: wrap in $...$ (e.g., $x^{2} + 2x + 1 = 0$)
+- Display math: wrap in $$...$$ (e.g., $$\\int_{0}^{1} x^{2}\\,dx$$)
+- Fractions: use \\frac{}{} (e.g., $\\frac{1}{2}$)
+- Greek letters: use LaTeX (e.g., $\\alpha$, $\\theta$, $\\pi$)
+- Superscripts: use ^{} (e.g., $x^{2}$)
+- Subscripts: use _{} (e.g., $a_{n}$)
+- Square roots: use \\sqrt{} (e.g., $\\sqrt{x}$)
+- Preserve the LaTeX notation from the source text if it's already in LaTeX
+- If the source text has plain text math, convert it to LaTeX
+
 ## REQUIRED OUTPUT FORMAT
 Respond with ONLY valid JSON (no markdown code fences). Follow this schema:
 
@@ -250,6 +262,7 @@ export function buildPerQuestionValidationPrompt(question, metadata, masterPromp
     }
 
     return `You are a senior subject-matter expert reviewing a single question from an educational book for Indian competitive exams.
+All mathematical expressions use LaTeX notation ($...$ for inline, $$...$$ for display). Interpret them correctly when verifying.
 
 ${metaContext.length > 0 ? `## Context\n${metaContext.join(' | ')}\n` : ''}
 
@@ -305,7 +318,7 @@ Respond with ONLY valid JSON:
   "originalLabel": "${question.originalLabel}",
   "status": "pass|fail|warning",
   "givenAnswer": ${question.correctAnswer ? `"${question.correctAnswer}"` : 'null'},
-  "verifiedAnswer": "the correct answer you determined",
+  "verifiedAnswer": "the correct answer option letter ONLY (a, b, c, or d)",
   "answerMatch": true,
   "issues": [
     {
@@ -321,6 +334,13 @@ Respond with ONLY valid JSON:
   "difficultyRating": "easy|medium|hard",
   "overallComment": "Brief 1-2 line summary of this question's quality"
 }
+
+## ANSWER MATCHING — VERY IMPORTANT
+- "verifiedAnswer" must contain ONLY the option letter (a, b, c, d) — not the full option text or "(b)" format, just the letter like "b"
+- "givenAnswer" is the answer from the answer key. Compare YOUR solved answer with this.
+- "answerMatch": set to true if your verified answer is the SAME option letter as the given answer (case-insensitive: "b" = "B" = "(b)" = "(B)"). Set to false ONLY if they are genuinely different option letters.
+- Do NOT mark answerMatch as false due to formatting differences (e.g., "b" vs "(b)" vs "B" are ALL the same answer)
+- Only report an answer_key issue if the correct option letter is genuinely different from the given answer
 
 ## STATUS RULES
 - "pass": No errors found, question is publication-ready
@@ -443,7 +463,24 @@ export function parseQuestionTagging(llmResponse) {
 }
 
 /**
+ * Normalize an answer string for comparison (strip parens, whitespace, lowercase).
+ * e.g. "(B)" → "b", "  a " → "a", "(d)" → "d", "Option C" → "c"
+ */
+function normalizeAnswer(ans) {
+    if (!ans) return '';
+    let s = String(ans).trim().toLowerCase();
+    // Strip surrounding parentheses: (b) → b
+    s = s.replace(/^\((.+)\)$/, '$1');
+    // Strip trailing dot/paren: b) → b, b. → b
+    s = s.replace(/[.)]+$/, '');
+    // Strip leading "option" or "ans" prefix: "option b" → "b"
+    s = s.replace(/^(option|ans|answer)[:\s]*/i, '');
+    return s.trim();
+}
+
+/**
  * Parse Phase 4 per-question validation response.
+ * Includes server-side answer match verification to prevent LLM false mismatches.
  * @param {string} llmResponse
  * @returns {{ validation: object|null, error: string|null }}
  */
@@ -451,15 +488,56 @@ export function parseQuestionValidation(llmResponse) {
     const { data, error } = safeParseJSON(llmResponse);
     if (error) return { validation: null, error };
 
+    const givenAnswer = data.givenAnswer || null;
+    const verifiedAnswer = data.verifiedAnswer || null;
+
+    // Server-side answer match: normalize both answers and compare ourselves
+    // instead of trusting the LLM's answerMatch field
+    let answerMatch = data.answerMatch ?? null;
+    if (givenAnswer && verifiedAnswer) {
+        const normGiven = normalizeAnswer(givenAnswer);
+        const normVerified = normalizeAnswer(verifiedAnswer);
+        // If normalized forms match, it's NOT a mismatch regardless of what LLM said
+        if (normGiven && normVerified && normGiven === normVerified) {
+            answerMatch = true;
+        }
+    }
+
+    // If answerMatch was corrected to true, also fix the status if it was set to fail
+    // purely because of the (false) mismatch
+    let status = data.status || 'warning';
+    if (answerMatch === true && status === 'fail') {
+        // Check if the only reason for failure was the answer mismatch
+        const issues = Array.isArray(data.issues) ? data.issues : [];
+        const nonAnswerIssues = issues.filter(i =>
+            i.category !== 'answer_key' || !(/mismatch|incorrect|wrong answer/i.test(i.description || ''))
+        );
+        const hasRealErrors = nonAnswerIssues.some(i => i.severity === 'error');
+        if (!hasRealErrors) {
+            status = nonAnswerIssues.length > 0 ? 'warning' : 'pass';
+        }
+    }
+
+    // Filter out false mismatch issues from the issues array
+    let issues = Array.isArray(data.issues) ? data.issues : [];
+    if (answerMatch === true) {
+        issues = issues.filter(i => {
+            if (i.category === 'answer_key' && /mismatch|does not match/i.test(i.description || '')) {
+                return false;
+            }
+            return true;
+        });
+    }
+
     return {
         validation: {
             questionNumber: data.questionNumber || '',
             originalLabel: data.originalLabel || '',
-            status: data.status || 'warning',
-            givenAnswer: data.givenAnswer || null,
-            verifiedAnswer: data.verifiedAnswer || null,
-            answerMatch: data.answerMatch ?? null,
-            issues: Array.isArray(data.issues) ? data.issues : [],
+            status,
+            givenAnswer,
+            verifiedAnswer,
+            answerMatch,
+            issues,
             conceptCheck: data.conceptCheck || 'pass',
             optionsCheck: data.optionsCheck || 'na',
             languageCheck: data.languageCheck || 'pass',

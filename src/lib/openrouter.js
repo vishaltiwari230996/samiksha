@@ -32,7 +32,7 @@ export const VISION_MODELS = [
  * @returns {Promise<string>} Raw extracted text
  */
 export async function extractTextFromImage(apiKey, model, base64Image) {
-    const ocrPrompt = `You are an expert OCR assistant. Extract ALL text from this image with maximum accuracy.
+    const ocrPrompt = `You are an expert OCR assistant specialized in extracting text from educational/exam documents that contain mathematical equations, scientific formulas, and technical notation. Extract ALL text from this image with maximum accuracy.
 
 CRITICAL RULES:
 - Output the text EXACTLY as it appears in the image — do NOT reformat, restructure, or re-number anything
@@ -43,14 +43,94 @@ CRITICAL RULES:
 - Preserve the original formatting, structure, and layout as much as possible
 - Extract ALL text including headers, section names, body text, footnotes, captions, labels
 - For tables, preserve table structure using markdown table format
-- For mathematical expressions, use standard notation
-- For chemical formulas, use proper notation (subscripts, superscripts)
 - Mark any text that is unclear or illegible as [UNCLEAR]
 - Preserve paragraph breaks and section separators
 - Include page headers/footers if visible
-- Do NOT add any commentary, summarization, or formatting — just output the raw extracted text exactly as it appears in the image`;
+- Do NOT add any commentary, summarization, or formatting — just output the raw extracted text exactly as it appears in the image
+
+## MATHEMATICAL EXPRESSIONS — CRITICAL
+All mathematical expressions MUST be written in LaTeX notation wrapped in $ for inline and $$ for display/block equations.
+
+### Specific Math OCR Rules:
+1. **Fractions**: Use \\frac{numerator}{denominator}. Example: ½ → $\\frac{1}{2}$, x/y → $\\frac{x}{y}$
+2. **Superscripts/Powers**: Use ^{}. Example: x² → $x^{2}$, e^(2x) → $e^{2x}$
+3. **Subscripts**: Use _{}. Example: x₁ → $x_{1}$, aₙ → $a_{n}$
+4. **Square roots**: Use \\sqrt{}. Example: √x → $\\sqrt{x}$, ³√x → $\\sqrt[3]{x}$
+5. **Greek letters**: Use LaTeX commands. Example: α → $\\alpha$, β → $\\beta$, θ → $\\theta$, π → $\\pi$, Δ → $\\Delta$, Σ → $\\Sigma$, ω → $\\omega$, φ → $\\phi$, λ → $\\lambda$, μ → $\\mu$
+6. **Integrals**: Use \\int, \\int_{a}^{b}. Example: ∫f(x)dx → $\\int f(x)\\,dx$
+7. **Summation**: Use \\sum_{i=1}^{n}. Example: Σxᵢ → $\\sum_{i=1}^{n} x_{i}$
+8. **Limits**: Use \\lim_{x \\to a}. Example: lim(x→0) → $\\lim_{x \\to 0}$
+9. **Derivatives**: Use \\frac{d}{dx} or f'(x). Example: dy/dx → $\\frac{dy}{dx}$
+10. **Vectors**: Use \\vec{} or \\overrightarrow{}. Example: →A → $\\vec{A}$
+11. **Matrices**: Use \\begin{pmatrix}...\\end{pmatrix} or \\begin{bmatrix}...\\end{bmatrix}
+12. **Inequalities**: ≤ → $\\leq$, ≥ → $\\geq$, ≠ → $\\neq$, ≈ → $\\approx$
+13. **Trigonometric**: sin, cos, tan → $\\sin$, $\\cos$, $\\tan$ (use backslash)
+14. **Logarithms**: log → $\\log$, ln → $\\ln$, log₂ → $\\log_{2}$
+15. **Absolute value**: |x| → $|x|$
+16. **Binomial coefficients**: nCr → $\\binom{n}{r}$
+17. **Infinity**: ∞ → $\\infty$
+18. **Partial derivatives**: ∂f/∂x → $\\frac{\\partial f}{\\partial x}$
+19. **Cross/Dot product**: × → $\\times$, · → $\\cdot$
+20. **Chemical equations**: Use \\rightarrow for reaction arrows, subscripts for molecule counts
+
+### Math OCR Examples:
+- "The velocity is v = u + at" → "The velocity is $v = u + at$"
+- "Find ∫₀¹ x² dx" → "Find $\\int_{0}^{1} x^{2}\\,dx$"
+- "If f(x) = √(x²+1)/2x" → "If $f(x) = \\frac{\\sqrt{x^{2}+1}}{2x}$"
+- "Solve: x² - 5x + 6 = 0" → "Solve: $x^{2} - 5x + 6 = 0$"
+- "Energy E = mc²" → "Energy $E = mc^{2}$"
+- "Given that sinθ = 3/5" → "Given that $\\sin\\theta = \\frac{3}{5}$"
+
+### IMPORTANT:
+- Even simple expressions like "x + y = z" should be wrapped: $x + y = z$
+- Identify equations within options too — option text like "(a) x² + 2x" should become "(a) $x^{2} + 2x$"
+- Do NOT leave mathematical expressions as plain text — always use LaTeX notation
+- When in doubt about whether something is a math expression, wrap it in $ delimiters`;
 
     return await callOpenRouter(apiKey, model, ocrPrompt, base64Image);
+}
+
+/**
+ * Phase 1B: Math Refinement Pass — Re-examine the image specifically for mathematical
+ * expressions that may have been missed or incorrectly extracted in the first pass.
+ * @param {string} apiKey
+ * @param {string} model
+ * @param {string} base64Image
+ * @param {string} firstPassText - Text from the initial OCR pass
+ * @returns {Promise<string>} Refined text with corrected math expressions
+ */
+export async function refineMathExpressions(apiKey, model, base64Image, firstPassText) {
+    const mathRefinePrompt = `You are a mathematical OCR specialist. You are given an image of an educational document and a FIRST-PASS OCR extraction of that image. Your job is to carefully compare the image with the extracted text, and FIX any mathematical expressions that were:
+- Missed entirely
+- Extracted as plain text instead of LaTeX
+- Incorrectly transcribed (wrong symbols, missing parts, garbled notation)
+
+## FIRST-PASS OCR TEXT:
+${firstPassText}
+
+## YOUR TASK:
+1. Look at the image carefully — focus on ALL mathematical content: equations, formulas, expressions in questions, expressions in answer options, expressions in solutions
+2. Compare each math expression in the image with what appears in the first-pass text
+3. Output the COMPLETE corrected text — not just the fixes, but the ENTIRE document text with all corrections applied
+4. All math must use LaTeX notation: inline math in $...$ and display/block math in $$...$$
+
+## WHAT TO FIX:
+- Plain text math → LaTeX: "x^2 + 2x" → "$x^{2} + 2x$"
+- Garbled fractions → proper \\frac{}{}: "x/y+1" if it shows a proper fraction in the image → "$\\frac{x}{y+1}$"
+- Missing symbols: if the image shows a square root but OCR missed it → add $\\sqrt{}$
+- Wrong Greek letters: if OCR wrote "alpha" but image shows α → write $\\alpha$
+- Broken subscripts/superscripts: fix using _{} and ^{}
+- Missing integral/sum limits
+- Incorrect matrix/determinant notation
+
+## RULES:
+- Output the FULL corrected text (not just changes)
+- Preserve all non-math text exactly as-is
+- Preserve question numbers, option labels, formatting
+- If a math expression was already correctly in LaTeX, keep it as-is
+- Do NOT add commentary — output only the corrected document text`;
+
+    return await callOpenRouter(apiKey, model, mathRefinePrompt, base64Image, 16000);
 }
 
 // ============================================================

@@ -205,3 +205,51 @@ export function pageHasEmbeddedText(pageText) {
     const cleaned = (pageText || '').replace(/\s+/g, '').trim();
     return cleaned.length >= 50;
 }
+
+/**
+ * Detect if a page likely contains mathematical content.
+ * Checks for math-related Unicode characters, keywords, and patterns.
+ * Used to decide whether to render at higher resolution and run math refinement.
+ * @param {string} pageText - Text from native extraction or OCR
+ * @returns {boolean}
+ */
+export function pageHasMathContent(pageText) {
+    if (!pageText) return false;
+    const text = pageText.toLowerCase();
+
+    // Check for math-related Unicode characters
+    const mathUnicode = /[∫∑∏√∂∇∆∞≤≥≠≈±×÷∈∉⊂⊃∪∩∀∃αβγδεζηθλμνπρσφψωΣΔΩ]/;
+    if (mathUnicode.test(pageText)) return true;
+
+    // Check for common math expression patterns
+    const mathPatterns = [
+        /x\s*[²³⁴⁵]/,           // x², x³ etc.
+        /\^\s*\d/,               // ^2, ^3 power notation
+        /\d+\/\d+/,             // fractions like 3/4
+        /\\frac/,                // LaTeX frac
+        /\\sqrt/,                // LaTeX sqrt
+        /\\int/,                 // LaTeX integral
+        /\\sum/,                 // LaTeX sum
+        /\\lim/,                 // LaTeX limit
+        /\\theta|\\alpha|\\beta|\\pi/, // LaTeX Greek
+        /\$[^$]+\$/,            // Inline LaTeX $ ... $
+        /sin|cos|tan|log|ln/i,  // Trig/log functions in math context
+        /d[xy]\/d[xy]/,         // Derivatives dy/dx
+        /\bintegrat/,           // "integrate", "integration"
+        /\bdifferentiat/,       // "differentiate"
+        /\bequation/,
+        /\bformula/,
+        /\bmatrix|\bdeterminant/,
+        /\bpolynomial/,
+        /\bquadratic/,
+        /\btrigonometr/,
+        /\bcalculus/,
+    ];
+
+    let mathHits = 0;
+    for (const pattern of mathPatterns) {
+        if (pattern.test(text) || pattern.test(pageText)) mathHits++;
+    }
+
+    return mathHits >= 2;
+}
